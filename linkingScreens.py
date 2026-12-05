@@ -24,22 +24,37 @@ def bye():
     w1.destroy()
 
 m = Menu(w1)
-m.add_command(label = "Exit", command = bye)
-w1.config(menu = m)
+m.add_command(label="Exit", command=bye)
+w1.config(menu=m)
 
 lb = Listbox(w1)
 lb.pack(pady=20, fill=BOTH, expand=True)
 
 Label(w2, text="Filters").pack(pady=200)
 Label(w3, text="Unsorted").pack(pady=200)
-Label(w4, text="tabs").pack(pady=20)
 Label(w1, text="extra").pack(pady=20)
 
+entry = Entry(w4)
+entry.pack(side=LEFT, padx=10, pady=20)
+
 def addtask():
-    lb.insert(END, "dummy task")
+    text = entry.get()
+    if text == "":
+        return
+    lb.insert(END, text)
+    entry.delete(0, END)
+
+def deltask():
+    sel = lb.curselection()
+    if len(sel) == 0:
+        return
+    lb.delete(sel[0])
 
 b = Button(w4, text="Add", command=addtask)
-b.pack()
+b.pack(side=LEFT, padx=5)
+
+b2 = Button(w4, text="Delete", command=deltask)
+b2.pack(side=LEFT, padx=5)
 
 w1.protocol("WM_DELETE_WINDOW", bye)
 
