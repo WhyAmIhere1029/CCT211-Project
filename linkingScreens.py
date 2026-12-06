@@ -1,7 +1,9 @@
 
 import tkinter as tk
 from tkinter import *
+from tkinter import messagebox
 import sqlite3
+from datetime import datetime
 
 # create the windows
 w1 = tk.Tk()
@@ -33,20 +35,19 @@ for row in cur.fetchall():
 
 if "due" not in cols:
     cur.execute("ALTER TABLE tasks ADD COLUMN due TEXT")
-
 if "status" not in cols:
     cur.execute("ALTER TABLE tasks ADD COLUMN status TEXT DEFAULT 'pending'")
 
 data.commit()
 
-ids = []
-filter_var = StringVar(w1)
-filter_var.set("all")
+task_ids = []
+show_tasks = StringVar(w1)
+show_tasks.set("all")
 
 # show the date and checkmark
 def tasktext(name, due, status):
     if due:
-        name = name + " [" + due + "]"
+        name += " [" + due + "]"
     if status == "done":
         name = "[✓] " + name
     return name
@@ -56,70 +57,81 @@ def bye():
     w1.destroy()
 
 # reload the list
-def refresh():
+def loadtasks():
     lb.delete(0, END)
-    ids.clear()
-    val = filter_var.get()
+    upcoming.delete(0, END)
+    task_ids.clear()
 
-    if val == "all":
-        cur.execute("SELECT id, name, due, status FROM tasks ORDER BY id")
-    else:
-        cur.execute("SELECT id, name, due, status FROM tasks WHERE status = ? ORDER BY id", (val,))
+    cur.execute("SELECT id, name, due, status FROM tasks ORDER BY id")
+    rows = cur.fetchall()
+    choice = show_tasks.get()
 
+    for row in rows:
+        if choice == "all" or choice == row[3]:
+            task_ids.append(row[0])
+            lb.insert(END, tasktext(row[1], row[2], row[3]))
+
+    cur.execute("SELECT name, due, status FROM tasks WHERE due != '' ORDER BY due")
     for row in cur.fetchall():
-        ids.append(row[0])
-        lb.insert(END, tasktext(row[1], row[2], row[3]))
+        upcoming.insert(END, tasktext(row[0], row[1], row[2]))
 
-def addtask():
-    text = entry.get().strip()
+def save_task():
+    name = entry.get().strip()
     due = e2.get().strip()
 
-    if text == "":
+    if name == "":
+        messagebox.showerror("Error", "Task name cannot be empty", parent=w4)
         return
+
+    if due:
+        try:
+            date = datetime.strptime(due, "%Y-%m-%d")
+            due = date.strftime("%Y-%m-%d")
+        except ValueError:
+            messagebox.showerror("Error", "Due date must be YYYY-MM-DD", parent=w4)
+            return
 
     # save new task
-    cur.execute("INSERT INTO tasks (name, due, status) VALUES (?, ?, ?)", (text, due, "pending"))
+    cur.execute("INSERT INTO tasks (name, due, status) VALUES (?, ?, ?)", (name, due, "pending"))
     data.commit()
-
     entry.delete(0, END)
     e2.delete(0, END)
-    refresh()
+    loadtasks()
 
-def deltask():
+def remove_task():
     sel = lb.curselection()
-    if len(sel) == 0:
+    if not sel:
         return
 
-    i = sel[0]
+    selected = task_ids[sel[0]]
 
-    # delete by id, not name
-    cur.execute("DELETE FROM tasks WHERE id = ?", (ids[i],))
-    data.commit()
-    refresh()
+    if messagebox.askyesno("Confirm", "Delete this task?", parent=w4):
+        # delete by id, not name
+        cur.execute("DELETE FROM tasks WHERE id = ?", (selected,))
+        data.commit()
+        loadtasks()
 
-def toggle():
+def mark_task():
     sel = lb.curselection()
-    if len(sel) == 0:
+    if not sel:
         return
 
-    i = sel[0]
-    cur.execute("SELECT status FROM tasks WHERE id = ?", (ids[i],))
+    selected = task_ids[sel[0]]
+    cur.execute("SELECT status FROM tasks WHERE id = ?", (selected,))
     row = cur.fetchone()
 
     if row is None:
         return
 
-    status = row[0]
-
     # change task status
-    if status == "done":
+    if row[0] == "done":
         status = "pending"
     else:
         status = "done"
 
-    cur.execute("UPDATE tasks SET status = ? WHERE id = ?", (status, ids[i]))
+    cur.execute("UPDATE tasks SET status = ? WHERE id = ?", (status, selected))
     data.commit()
-    refresh()
+    loadtasks()
 
 # main menu
 m = Menu(w1)
@@ -132,19 +144,20 @@ lb.pack(pady=20, fill=BOTH, expand=True)
 # filter buttons
 Label(w2, text="Filter:").pack(anchor="w", padx=10)
 
-r1 = Radiobutton(w2, text="All", value="all", variable=filter_var, command=refresh)
+r1 = Radiobutton(w2, text="All", value="all", variable=show_tasks, command=loadtasks)
+r2 = Radiobutton(w2, text="Pending", value="pending", variable=show_tasks, command=loadtasks)
+r3 = Radiobutton(w2, text="Done", value="done", variable=show_tasks, command=loadtasks)
+
 r1.pack(anchor="w")
-
-r2 = Radiobutton(w2, text="Pending", value="pending", variable=filter_var, command=refresh)
 r2.pack(anchor="w")
-
-r3 = Radiobutton(w2, text="Done", value="done", variable=filter_var, command=refresh)
 r3.pack(anchor="w")
 
-# placeholder for now
-Label(w3, text="Unsorted").pack(pady=200)
+Label(w3, text="Upcoming:").pack(pady=10)
+upcoming = Listbox(w3, exportselection=False)
+upcoming.pack(fill=BOTH, expand=True, padx=5, pady=5)
 
 # tools window
+Label(w4, text="Task:").pack(side=LEFT)
 entry = Entry(w4)
 entry.pack(side=LEFT, padx=10, pady=20)
 
@@ -153,17 +166,17 @@ e2 = Entry(w4)
 e2.pack(side=LEFT, padx=10, pady=20)
 
 # buttons
-b = Button(w4, text="Add", command=addtask)
+b = Button(w4, text="Add", command=save_task)
 b.pack(side=LEFT, padx=5)
 
-b2 = Button(w4, text="Delete", command=deltask)
+b2 = Button(w4, text="Delete", command=remove_task)
 b2.pack(side=LEFT, padx=5)
 
-b3 = Button(w4, text="Toggle", command=toggle)
+b3 = Button(w4, text="Toggle", command=mark_task)
 b3.pack(side=LEFT, padx=5)
 
 # load saved tasks
-refresh()
+loadtasks()
 
 w1.protocol("WM_DELETE_WINDOW", bye)
 w1.mainloop()
