@@ -7,15 +7,19 @@ w2 = tk.Tk()
 w3 = tk.Tk()
 w4 = tk.Tk()
 
+w2GEO = "250x700+140+250"
+w3GEO = "400x700+1310+250"
+w4GEO = "1000x180+348+30"
+
 w1.title("Main window")
 w2.title("Filters")
 w3.title("TODO List")
 w4.title("Tools")
 
 w1.geometry("900x700+400+250")
-w2.geometry("250x700+150+250")
-w3.geometry("400x700+1310+250")
-w4.geometry("1000x180+150+60")
+w2.geometry(w2GEO)
+w3.geometry(w3GEO)
+w4.geometry(w4GEO)
 
 stillExists = False
 
@@ -54,11 +58,11 @@ def openWindow(name, title, Build):
     existingWin.title(title)
 
     if name == "w2": 
-        existingWin.geometry("250x700+150+250")
+        existingWin.geometry(w2GEO)
     if name == "w3": 
-        existingWin.geometry("400x700+1310+250")
+        existingWin.geometry(w3GEO)
     if name == "w4": 
-        existingWin.geometry("1000x180+150+60")
+        existingWin.geometry(w4GEO)
 
     Build(existingWin)
 
