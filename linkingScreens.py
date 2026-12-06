@@ -1,4 +1,3 @@
-
 import tkinter as tk
 from tkinter import *
 from tkinter import messagebox
@@ -30,6 +29,7 @@ class CourseDB:
     def add(self, name):
         if name == "":
             return False
+
         try:
             self.cur.execute("INSERT INTO courses (name) VALUES (?)", (name,))
             self.conn.commit()
@@ -64,7 +64,7 @@ w4.geometry("1000x180+150+60")
 # database setup
 data = sqlite3.connect("data.db")
 cur = data.cursor()
-cur.execute("CREATE TABLE IF NOT EXISTS tasks (id INTEGER PRIMARY KEY, name TEXT, due TEXT, status TEXT DEFAULT 'pending')")
+cur.execute("CREATE TABLE IF NOT EXISTS tasks (id INTEGER PRIMARY KEY, name TEXT, due TEXT, status TEXT DEFAULT 'pending', course_id INTEGER)")
 
 # check the old database
 cur.execute("PRAGMA table_info(tasks)")
@@ -76,13 +76,6 @@ if "due" not in cols:
     cur.execute("ALTER TABLE tasks ADD COLUMN due TEXT")
 if "status" not in cols:
     cur.execute("ALTER TABLE tasks ADD COLUMN status TEXT DEFAULT 'pending'")
-
-cur.execute(
-    "CREATE TABLE IF NOT EXISTS courses "
-    "(id INTEGER PRIMARY KEY, name TEXT UNIQUE)"
-)
-cur.execute("PRAGMA table_info(tasks)")
-cols = [row[1] for row in cur.fetchall()]
 if "course_id" not in cols:
     cur.execute("ALTER TABLE tasks ADD COLUMN course_id INTEGER")
 
@@ -91,12 +84,17 @@ courses_db = CourseDB(data, cur)
 
 task_ids = []
 course_ids = []
+
 show_tasks = StringVar(w1)
 show_tasks.set("all")
+
 course_filter = StringVar(w1)
 course_filter.set("All")
+
 task_course = StringVar(w1)
 task_course.set("(none)")
+
+search_text = StringVar(w1)
 
 # show the date and checkmark
 def tasktext(name, due, status, course):
@@ -113,37 +111,42 @@ def bye():
     w1.destroy()
 
 # reload the list
-def loadtasks():
+def loadtasks(event=None):
     lb.delete(0, END)
     upcoming.delete(0, END)
     task_ids.clear()
+
+    choice = show_tasks.get()
+    choice_course = course_filter.get()
+    search = search_text.get().strip().lower()
 
     cur.execute(
         "SELECT t.id, t.name, t.due, t.status, c.name "
         "FROM tasks t LEFT JOIN courses c ON t.course_id = c.id "
         "ORDER BY t.id"
     )
-    rows = cur.fetchall()
-    choice = show_tasks.get()
-    choice_course = course_filter.get()
 
-    for row in rows:
-        if (
-            (choice == "all" or choice == row[3])
-            and (choice_course == "All" or choice_course == row[4])
-        ):
-            task_ids.append(row[0])
-            lb.insert(END, tasktext(row[1], row[2], row[3], row[4] or ""))
+    for row in cur.fetchall():
+        if choice != "all" and choice != row[3]:
+            continue
+
+        if choice_course != "All" and choice_course != row[4]:
+            continue
+
+        if search not in row[1].lower():
+            continue
+
+        task_ids.append(row[0])
+        lb.insert(END, tasktext(row[1], row[2], row[3], row[4]))
 
     cur.execute(
         "SELECT t.name, t.due, t.status, c.name "
         "FROM tasks t LEFT JOIN courses c ON t.course_id = c.id "
         "WHERE t.due != '' ORDER BY t.due"
     )
+
     for row in cur.fetchall():
-        upcoming.insert(
-            END, tasktext(row[0], row[1], row[2], row[3] or "")
-        )
+        upcoming.insert(END, tasktext(row[0], row[1], row[2], row[3]))
 
 def save_task():
     name = entry.get().strip()
@@ -174,10 +177,10 @@ def save_task():
     entry.delete(0, END)
     e2.delete(0, END)
     loadtasks()
-    
+
 def remove_task():
     sel = lb.curselection()
-    if not sel:
+    if len(sel) == 0:
         return
 
     selected = task_ids[sel[0]]
@@ -190,7 +193,7 @@ def remove_task():
 
 def mark_task():
     sel = lb.curselection()
-    if not sel:
+    if len(sel) == 0:
         return
 
     selected = task_ids[sel[0]]
@@ -211,47 +214,48 @@ def mark_task():
     loadtasks()
 
 def refresh_course_combo():
-    courses = courses_db.all()
-    filter_values = ["All"] + [course.name for course in courses]
-    picker_values = ["(none)"] + [course.name for course in courses]
-    course_filter_combo["values"] = filter_values
-    course_picker["values"] = picker_values
-
-    if course_filter.get() not in filter_values:
-        course_filter.set("All")
-    if task_course.get() not in picker_values:
-        task_course.set("(none)")
-
+    names = []
     course_ids.clear()
     course_list.delete(0, END)
-    for course in courses:
+
+    for course in courses_db.all():
+        names.append(course.name)
         course_ids.append(course.id)
         course_list.insert(END, course.name)
 
+    course_filter_combo["values"] = ["All"] + names
+    course_picker["values"] = ["(none)"] + names
+
+    if course_filter.get() not in names and course_filter.get() != "All":
+        course_filter.set("All")
+
+    if task_course.get() not in names:
+        task_course.set("(none)")
+
 def add_course():
     name = new_course_entry.get().strip()
+
+    if name == "All" or name == "(none)":
+        messagebox.showerror("Error", "Choose another course name", parent=w2)
+        return
+
     if courses_db.add(name):
         new_course_entry.delete(0, END)
         refresh_course_combo()
     else:
-        messagebox.showerror(
-            "Error", "Course already exists or is empty", parent=w2
-        )
+        messagebox.showerror("Error", "Course already exists or is empty", parent=w2)
 
 def delete_course():
     sel = course_list.curselection()
-    if not sel:
+    if len(sel) == 0:
         return
 
     selected = course_ids[sel[0]]
-    if not messagebox.askyesno(
-        "Confirm", "Delete this course?", parent=w2
-    ):
-        return
 
-    courses_db.remove(selected)
-    refresh_course_combo()
-    loadtasks()
+    if messagebox.askyesno("Confirm", "Delete this course?", parent=w2):
+        courses_db.remove(selected)
+        refresh_course_combo()
+        loadtasks()
 
 # main menu
 m = Menu(w1)
@@ -262,37 +266,40 @@ lb = Listbox(w1, exportselection=False)
 lb.pack(pady=20, fill=BOTH, expand=True)
 
 # filter buttons
+Label(w2, text="Search:").pack(anchor="w", padx=10, pady=(10, 0))
+
+search_box = Entry(w2, textvariable=search_text)
+search_box.pack(fill=X, padx=10, pady=(0, 10))
+search_box.bind("<KeyRelease>", loadtasks)
+
 Label(w2, text="Filter:").pack(anchor="w", padx=10)
 
 r1 = Radiobutton(w2, text="All", value="all", variable=show_tasks, command=loadtasks)
-r2 = Radiobutton(w2, text="Pending", value="pending", variable=show_tasks, command=loadtasks)
-r3 = Radiobutton(w2, text="Done", value="done", variable=show_tasks, command=loadtasks)
-
 r1.pack(anchor="w")
+
+r2 = Radiobutton(w2, text="Pending", value="pending", variable=show_tasks, command=loadtasks)
 r2.pack(anchor="w")
+
+r3 = Radiobutton(w2, text="Done", value="done", variable=show_tasks, command=loadtasks)
 r3.pack(anchor="w")
 
 ttk.Separator(w2, orient="horizontal").pack(fill=X, pady=10)
+
 Label(w2, text="Course filter:").pack(anchor="w", padx=10)
-course_filter_combo = ttk.Combobox(
-    w2, textvariable=course_filter, state="readonly"
-)
+course_filter_combo = ttk.Combobox(w2, textvariable=course_filter, state="readonly")
 course_filter_combo.pack(anchor="w", padx=10, pady=5)
-course_filter_combo.bind(
-    "<<ComboboxSelected>>", lambda event: loadtasks()
-)
+course_filter_combo.bind("<<ComboboxSelected>>", loadtasks)
 
 Label(w2, text="New course:").pack(anchor="w", padx=10, pady=(15, 0))
 new_course_entry = Entry(w2)
 new_course_entry.pack(anchor="w", padx=10)
-Button(w2, text="Add course", command=add_course).pack(
-    anchor="w", padx=10, pady=5
-)
+
+Button(w2, text="Add course", command=add_course).pack(anchor="w", padx=10, pady=5)
+
 course_list = Listbox(w2, exportselection=False)
 course_list.pack(fill=BOTH, expand=True, padx=10, pady=5)
-Button(w2, text="Delete course", command=delete_course).pack(
-    anchor="w", padx=10, pady=5
-)
+
+Button(w2, text="Delete course", command=delete_course).pack(anchor="w", padx=10, pady=5)
 
 Label(w3, text="Upcoming:").pack(pady=10)
 upcoming = Listbox(w3, exportselection=False)
@@ -308,11 +315,8 @@ e2 = Entry(w4)
 e2.pack(side=LEFT, padx=10, pady=20)
 
 Label(w4, text="Course:").pack(side=LEFT)
-course_picker = ttk.Combobox(
-    w4, textvariable=task_course, state="readonly", width=12
-)
+course_picker = ttk.Combobox(w4, textvariable=task_course, state="readonly", width=12)
 course_picker.pack(side=LEFT, padx=10)
-refresh_course_combo()
 
 # buttons
 b = Button(w4, text="Add", command=save_task)
@@ -325,6 +329,7 @@ b3 = Button(w4, text="Toggle", command=mark_task)
 b3.pack(side=LEFT, padx=5)
 
 # load saved tasks
+refresh_course_combo()
 loadtasks()
 
 w1.protocol("WM_DELETE_WINDOW", bye)
