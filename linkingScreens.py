@@ -2,8 +2,47 @@
 import tkinter as tk
 from tkinter import *
 from tkinter import messagebox
+from tkinter import ttk
 import sqlite3
 from datetime import datetime
+
+
+class Course:
+    def __init__(self, cid, name):
+        self.id = cid
+        self.name = name
+
+
+class CourseDB:
+    def __init__(self, conn, cur):
+        self.conn = conn
+        self.cur = cur
+        self.cur.execute("CREATE TABLE IF NOT EXISTS courses (id INTEGER PRIMARY KEY, name TEXT UNIQUE)")
+        self.conn.commit()
+
+    def all(self):
+        self.cur.execute("SELECT id, name FROM courses ORDER BY name")
+        courses = []
+        for row in self.cur.fetchall():
+            courses.append(Course(row[0], row[1]))
+        return courses
+
+    def add(self, name):
+        if name == "":
+            return False
+        try:
+            self.cur.execute("INSERT INTO courses (name) VALUES (?)", (name,))
+            self.conn.commit()
+            return True
+        except sqlite3.IntegrityError:
+            self.conn.rollback()
+            return False
+
+    def remove(self, cid):
+        self.cur.execute("UPDATE tasks SET course_id = NULL WHERE course_id = ?", (cid,))
+        self.cur.execute("DELETE FROM courses WHERE id = ?", (cid,))
+        self.conn.commit()
+
 
 # create the windows
 w1 = tk.Tk()
@@ -38,18 +77,35 @@ if "due" not in cols:
 if "status" not in cols:
     cur.execute("ALTER TABLE tasks ADD COLUMN status TEXT DEFAULT 'pending'")
 
+cur.execute(
+    "CREATE TABLE IF NOT EXISTS courses "
+    "(id INTEGER PRIMARY KEY, name TEXT UNIQUE)"
+)
+cur.execute("PRAGMA table_info(tasks)")
+cols = [row[1] for row in cur.fetchall()]
+if "course_id" not in cols:
+    cur.execute("ALTER TABLE tasks ADD COLUMN course_id INTEGER")
+
 data.commit()
+courses_db = CourseDB(data, cur)
 
 task_ids = []
+course_ids = []
 show_tasks = StringVar(w1)
 show_tasks.set("all")
+course_filter = StringVar(w1)
+course_filter.set("All")
+task_course = StringVar(w1)
+task_course.set("(none)")
 
 # show the date and checkmark
-def tasktext(name, due, status):
-    if due:
-        name += " [" + due + "]"
+def tasktext(name, due, status, course):
     if status == "done":
         name = "[✓] " + name
+    if due:
+        name += " [" + due + "]"
+    if course:
+        name += " (" + course + ")"
     return name
 
 def bye():
@@ -62,18 +118,32 @@ def loadtasks():
     upcoming.delete(0, END)
     task_ids.clear()
 
-    cur.execute("SELECT id, name, due, status FROM tasks ORDER BY id")
+    cur.execute(
+        "SELECT t.id, t.name, t.due, t.status, c.name "
+        "FROM tasks t LEFT JOIN courses c ON t.course_id = c.id "
+        "ORDER BY t.id"
+    )
     rows = cur.fetchall()
     choice = show_tasks.get()
+    choice_course = course_filter.get()
 
     for row in rows:
-        if choice == "all" or choice == row[3]:
+        if (
+            (choice == "all" or choice == row[3])
+            and (choice_course == "All" or choice_course == row[4])
+        ):
             task_ids.append(row[0])
-            lb.insert(END, tasktext(row[1], row[2], row[3]))
+            lb.insert(END, tasktext(row[1], row[2], row[3], row[4] or ""))
 
-    cur.execute("SELECT name, due, status FROM tasks WHERE due != '' ORDER BY due")
+    cur.execute(
+        "SELECT t.name, t.due, t.status, c.name "
+        "FROM tasks t LEFT JOIN courses c ON t.course_id = c.id "
+        "WHERE t.due != '' ORDER BY t.due"
+    )
     for row in cur.fetchall():
-        upcoming.insert(END, tasktext(row[0], row[1], row[2]))
+        upcoming.insert(
+            END, tasktext(row[0], row[1], row[2], row[3] or "")
+        )
 
 def save_task():
     name = entry.get().strip()
@@ -83,7 +153,7 @@ def save_task():
         messagebox.showerror("Error", "Task name cannot be empty", parent=w4)
         return
 
-    if due:
+    if due != "":
         try:
             date = datetime.strptime(due, "%Y-%m-%d")
             due = date.strftime("%Y-%m-%d")
@@ -91,13 +161,20 @@ def save_task():
             messagebox.showerror("Error", "Due date must be YYYY-MM-DD", parent=w4)
             return
 
+    i = course_picker.current()
+    cid = None
+
+    if i > 0:
+        cid = course_ids[i - 1]
+
     # save new task
-    cur.execute("INSERT INTO tasks (name, due, status) VALUES (?, ?, ?)", (name, due, "pending"))
+    cur.execute("INSERT INTO tasks (name, due, status, course_id) VALUES (?, ?, ?, ?)", (name, due, "pending", cid))
     data.commit()
+
     entry.delete(0, END)
     e2.delete(0, END)
     loadtasks()
-
+    
 def remove_task():
     sel = lb.curselection()
     if not sel:
@@ -133,6 +210,49 @@ def mark_task():
     data.commit()
     loadtasks()
 
+def refresh_course_combo():
+    courses = courses_db.all()
+    filter_values = ["All"] + [course.name for course in courses]
+    picker_values = ["(none)"] + [course.name for course in courses]
+    course_filter_combo["values"] = filter_values
+    course_picker["values"] = picker_values
+
+    if course_filter.get() not in filter_values:
+        course_filter.set("All")
+    if task_course.get() not in picker_values:
+        task_course.set("(none)")
+
+    course_ids.clear()
+    course_list.delete(0, END)
+    for course in courses:
+        course_ids.append(course.id)
+        course_list.insert(END, course.name)
+
+def add_course():
+    name = new_course_entry.get().strip()
+    if courses_db.add(name):
+        new_course_entry.delete(0, END)
+        refresh_course_combo()
+    else:
+        messagebox.showerror(
+            "Error", "Course already exists or is empty", parent=w2
+        )
+
+def delete_course():
+    sel = course_list.curselection()
+    if not sel:
+        return
+
+    selected = course_ids[sel[0]]
+    if not messagebox.askyesno(
+        "Confirm", "Delete this course?", parent=w2
+    ):
+        return
+
+    courses_db.remove(selected)
+    refresh_course_combo()
+    loadtasks()
+
 # main menu
 m = Menu(w1)
 m.add_command(label="Exit", command=bye)
@@ -152,6 +272,28 @@ r1.pack(anchor="w")
 r2.pack(anchor="w")
 r3.pack(anchor="w")
 
+ttk.Separator(w2, orient="horizontal").pack(fill=X, pady=10)
+Label(w2, text="Course filter:").pack(anchor="w", padx=10)
+course_filter_combo = ttk.Combobox(
+    w2, textvariable=course_filter, state="readonly"
+)
+course_filter_combo.pack(anchor="w", padx=10, pady=5)
+course_filter_combo.bind(
+    "<<ComboboxSelected>>", lambda event: loadtasks()
+)
+
+Label(w2, text="New course:").pack(anchor="w", padx=10, pady=(15, 0))
+new_course_entry = Entry(w2)
+new_course_entry.pack(anchor="w", padx=10)
+Button(w2, text="Add course", command=add_course).pack(
+    anchor="w", padx=10, pady=5
+)
+course_list = Listbox(w2, exportselection=False)
+course_list.pack(fill=BOTH, expand=True, padx=10, pady=5)
+Button(w2, text="Delete course", command=delete_course).pack(
+    anchor="w", padx=10, pady=5
+)
+
 Label(w3, text="Upcoming:").pack(pady=10)
 upcoming = Listbox(w3, exportselection=False)
 upcoming.pack(fill=BOTH, expand=True, padx=5, pady=5)
@@ -164,6 +306,13 @@ entry.pack(side=LEFT, padx=10, pady=20)
 Label(w4, text="Due (YYYY-MM-DD):").pack(side=LEFT)
 e2 = Entry(w4)
 e2.pack(side=LEFT, padx=10, pady=20)
+
+Label(w4, text="Course:").pack(side=LEFT)
+course_picker = ttk.Combobox(
+    w4, textvariable=task_course, state="readonly", width=12
+)
+course_picker.pack(side=LEFT, padx=10)
+refresh_course_combo()
 
 # buttons
 b = Button(w4, text="Add", command=save_task)
