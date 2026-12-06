@@ -89,7 +89,7 @@ def bye():
 m = Menu(w1)
 filemenu = Menu(m, tearoff = 0)
 
-#Lambda (https://www.geeksforgeeks.org/python/using-lambda-in-gui-programs-in-python/)
+#Lambda (https://www.geeksforgeeks.org/python/using-lambda-in-gui-programs-in-python/) googled how to run command= with parameters
 filemenu.add_command(label="Filters", command=lambda: openWindow("w2", "Filters", filterWindow))
 filemenu.add_command(label="TODO List", command=lambda: openWindow("w3", "TODO List", TODOWindow))
 filemenu.add_command(label="Tools", command=lambda: openWindow("w4", "Tools", toolsWindow))
@@ -112,11 +112,14 @@ def addtask(EnterWidget):
     lb.insert(END, text)
     EnterWidget.delete(0, END)
 
-def deltask():
-    sel = lb.curselection()
-    if len(sel) == 0:
+def deltask(EnterWidget):
+    sel = EnterWidget.get()
+    if EnterWidget == 0:
         return
-    lb.delete(sel[0])
+    index = lb.get(0, END).index(sel)
+    lb.delete(index)
+    EnterWidget.delete(0, END)
+
 
 entry = Entry(w4)
 entry.pack(side=LEFT, padx=10, pady=20)
@@ -129,4 +132,4 @@ b2.pack(side=LEFT, padx=5)
 
 w1.protocol("WM_DELETE_WINDOW", bye)
 
-w1.mainloop()
+w1.mainloop()s
