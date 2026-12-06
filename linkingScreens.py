@@ -18,11 +18,13 @@ w3.geometry("400x700+1310+250")
 w4.geometry("1000x180+150+60")
 
 def bye():
-    w4.destroy()
-    w3.destroy()
-    w2.destroy()
-    w1.destroy()
-
+    for w in (w4, w3, w2, w1):
+        try:
+            if w.winfo_exists():
+                w.destroy()
+        except tk.TclError:
+            pass
+    
 m = Menu(w1)
 m.add_command(label="Exit", command=bye)
 w1.config(menu=m)
