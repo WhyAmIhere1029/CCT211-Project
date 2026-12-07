@@ -1,16 +1,16 @@
 import tkinter as tk
 from tkinter import *
 from tkinter import messagebox
+from tkinter import filedialog
 from tkinter import ttk
 import sqlite3
+import csv
 from datetime import datetime
-
 
 class Course:
     def __init__(self, cid, name):
         self.id = cid
         self.name = name
-
 
 class CourseDB:
     def __init__(self, conn, cur):
@@ -25,11 +25,9 @@ class CourseDB:
         for row in self.cur.fetchall():
             courses.append(Course(row[0], row[1]))
         return courses
-
     def add(self, name):
         if name == "":
             return False
-
         try:
             self.cur.execute("INSERT INTO courses (name) VALUES (?)", (name,))
             self.conn.commit()
@@ -37,12 +35,10 @@ class CourseDB:
         except sqlite3.IntegrityError:
             self.conn.rollback()
             return False
-
     def remove(self, cid):
         self.cur.execute("UPDATE tasks SET course_id = NULL WHERE course_id = ?", (cid,))
         self.cur.execute("DELETE FROM courses WHERE id = ?", (cid,))
         self.conn.commit()
-
 
 # create the windows
 w1 = tk.Tk()
@@ -54,12 +50,11 @@ w1.title("Main window")
 w2.title("Filters")
 w3.title("TODO List")
 w4.title("Tools")
-
 # window sizes and positions
 w1.geometry("900x700+400+250")
 w2.geometry("250x700+150+250")
 w3.geometry("400x700+1310+250")
-w4.geometry("1000x180+150+60")
+w4.geometry("1150x180+150+60")
 
 # database setup
 data = sqlite3.connect("data.db")
@@ -87,10 +82,8 @@ course_ids = []
 
 show_tasks = StringVar(w1)
 show_tasks.set("all")
-
 course_filter = StringVar(w1)
 course_filter.set("All")
-
 task_course = StringVar(w1)
 task_course.set("(none)")
 
@@ -119,23 +112,18 @@ def loadtasks(event=None):
     choice = show_tasks.get()
     choice_course = course_filter.get()
     search = search_text.get().strip().lower()
-
     cur.execute(
         "SELECT t.id, t.name, t.due, t.status, c.name "
         "FROM tasks t LEFT JOIN courses c ON t.course_id = c.id "
         "ORDER BY t.id"
     )
-
     for row in cur.fetchall():
         if choice != "all" and choice != row[3]:
             continue
-
         if choice_course != "All" and choice_course != row[4]:
             continue
-
         if search not in row[1].lower():
             continue
-
         task_ids.append(row[0])
         lb.insert(END, tasktext(row[1], row[2], row[3], row[4]))
 
@@ -163,17 +151,13 @@ def save_task():
         except ValueError:
             messagebox.showerror("Error", "Due date must be YYYY-MM-DD", parent=w4)
             return
-
     i = course_picker.current()
     cid = None
-
     if i > 0:
         cid = course_ids[i - 1]
-
     # save new task
     cur.execute("INSERT INTO tasks (name, due, status, course_id) VALUES (?, ?, ?, ?)", (name, due, "pending", cid))
     data.commit()
-
     entry.delete(0, END)
     e2.delete(0, END)
     loadtasks()
@@ -317,6 +301,30 @@ def add_course():
     else:
         messagebox.showerror("Error", "Course already exists or is empty", parent=w2)
 
+def export_csv():
+    path = filedialog.asksaveasfilename(
+        defaultextension=".csv",
+        filetypes=[("CSV files", "*.csv"), ("All files", "*.*")],
+        parent=w4,
+    )
+    if not path:
+        return
+
+    cur.execute(
+        "SELECT t.name, t.due, t.status, c.name "
+        "FROM tasks t LEFT JOIN courses c ON t.course_id = c.id "
+        "ORDER BY t.id"
+    )
+    rows = cur.fetchall()
+
+    with open(path, "w", newline="", encoding="utf-8") as f:
+        writer = csv.writer(f)
+        writer.writerow(["Name", "Due", "Status", "Course"])
+        for row in rows:
+            writer.writerow([row[0], row[1] or "", row[2], row[3] or ""])
+
+    messagebox.showinfo("Exported", "Saved to " + path, parent=w4)
+
 def delete_course():
     sel = course_list.curselection()
     if len(sel) == 0:
@@ -333,47 +341,38 @@ def delete_course():
 m = Menu(w1)
 m.add_command(label="Exit", command=bye)
 w1.config(menu=m)
-
 lb = Listbox(w1, exportselection=False)
 lb.pack(pady=20, fill=BOTH, expand=True)
 lb.bind("<Double-Button-1>", edit_task)
 
 # filter buttons
 Label(w2, text="Search:").pack(anchor="w", padx=10, pady=(10, 0))
-
 search_box = Entry(w2, textvariable=search_text)
 search_box.pack(fill=X, padx=10, pady=(0, 10))
 search_box.bind("<KeyRelease>", loadtasks)
 
 Label(w2, text="Filter:").pack(anchor="w", padx=10)
-
 r1 = Radiobutton(w2, text="All", value="all", variable=show_tasks, command=loadtasks)
 r1.pack(anchor="w")
-
 r2 = Radiobutton(w2, text="Pending", value="pending", variable=show_tasks, command=loadtasks)
 r2.pack(anchor="w")
-
 r3 = Radiobutton(w2, text="Done", value="done", variable=show_tasks, command=loadtasks)
 r3.pack(anchor="w")
-
 ttk.Separator(w2, orient="horizontal").pack(fill=X, pady=10)
 
 Label(w2, text="Course filter:").pack(anchor="w", padx=10)
 course_filter_combo = ttk.Combobox(w2, textvariable=course_filter, state="readonly")
 course_filter_combo.pack(anchor="w", padx=10, pady=5)
 course_filter_combo.bind("<<ComboboxSelected>>", loadtasks)
-
 Label(w2, text="New course:").pack(anchor="w", padx=10, pady=(15, 0))
 new_course_entry = Entry(w2)
 new_course_entry.pack(anchor="w", padx=10)
-
 Button(w2, text="Add course", command=add_course).pack(anchor="w", padx=10, pady=5)
 
 course_list = Listbox(w2, exportselection=False)
 course_list.pack(fill=BOTH, expand=True, padx=10, pady=5)
 
 Button(w2, text="Delete course", command=delete_course).pack(anchor="w", padx=10, pady=5)
-
 Label(w3, text="Upcoming:").pack(pady=10)
 upcoming = Listbox(w3, exportselection=False)
 upcoming.pack(fill=BOTH, expand=True, padx=5, pady=5)
@@ -386,24 +385,21 @@ entry.pack(side=LEFT, padx=10, pady=20)
 Label(w4, text="Due (YYYY-MM-DD):").pack(side=LEFT)
 e2 = Entry(w4)
 e2.pack(side=LEFT, padx=10, pady=20)
-
 Label(w4, text="Course:").pack(side=LEFT)
 course_picker = ttk.Combobox(w4, textvariable=task_course, state="readonly", width=12)
 course_picker.pack(side=LEFT, padx=10)
-
 # buttons
 b = Button(w4, text="Add", command=save_task)
 b.pack(side=LEFT, padx=5)
 
 b2 = Button(w4, text="Delete", command=remove_task)
 b2.pack(side=LEFT, padx=5)
-
 b3 = Button(w4, text="Toggle", command=mark_task)
 b3.pack(side=LEFT, padx=5)
-
+b4 = Button(w4, text="Export", command=export_csv)
+b4.pack(side=LEFT, padx=5)
 # load saved tasks
 refresh_course_combo()
 loadtasks()
-
 w1.protocol("WM_DELETE_WINDOW", bye)
 w1.mainloop()
