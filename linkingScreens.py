@@ -213,6 +213,78 @@ def mark_task():
     data.commit()
     loadtasks()
 
+def edit_task(event=None):
+    sel = lb.curselection()
+    if len(sel) == 0:
+        return
+
+    selected = task_ids[sel[0]]
+    cur.execute("SELECT name, due, course_id FROM tasks WHERE id = ?", (selected,))
+    row = cur.fetchone()
+    if row is None:
+        return
+
+    d = tk.Toplevel(w1)
+    d.title("Edit task")
+    d.geometry("400x250")
+    d.transient(w1)
+    d.grab_set()
+
+    Label(d, text="Task:").pack(anchor="w", padx=10, pady=(10, 0))
+    e_name = Entry(d)
+    e_name.pack(fill=X, padx=10)
+    e_name.insert(0, row[0])
+
+    Label(d, text="Due (YYYY-MM-DD):").pack(anchor="w", padx=10, pady=(10, 0))
+    e_due = Entry(d)
+    e_due.pack(fill=X, padx=10)
+    if row[1]:
+        e_due.insert(0, row[1])
+
+    Label(d, text="Course:").pack(anchor="w", padx=10, pady=(10, 0))
+    courses = courses_db.all()
+    course_names = ["(none)"] + [c.name for c in courses]
+    e_course = ttk.Combobox(d, values=course_names, state="readonly")
+    e_course.pack(fill=X, padx=10)
+    e_course.current(0)
+    if row[2] is not None:
+        for i, c in enumerate(courses):
+            if c.id == row[2]:
+                e_course.current(i + 1)
+                break
+
+    def save_edit():
+        new_name = e_name.get().strip()
+        new_due = e_due.get().strip()
+
+        if new_name == "":
+            messagebox.showerror("Error", "Task name cannot be empty", parent=d)
+            return
+
+        if new_due != "":
+            try:
+                date = datetime.strptime(new_due, "%Y-%m-%d")
+                new_due = date.strftime("%Y-%m-%d")
+            except ValueError:
+                messagebox.showerror("Error", "Due date must be YYYY-MM-DD", parent=d)
+                return
+
+        new_cid = None
+        ci = e_course.current()
+        if ci > 0:
+            new_cid = courses[ci - 1].id
+
+        cur.execute(
+            "UPDATE tasks SET name = ?, due = ?, course_id = ? WHERE id = ?",
+            (new_name, new_due, new_cid, selected),
+        )
+        data.commit()
+        d.destroy()
+        loadtasks()
+
+    Button(d, text="Save", command=save_edit).pack(side=LEFT, padx=10, pady=10)
+    Button(d, text="Close", command=d.destroy).pack(side=LEFT, pady=10)
+
 def refresh_course_combo():
     names = []
     course_ids.clear()
@@ -264,6 +336,7 @@ w1.config(menu=m)
 
 lb = Listbox(w1, exportselection=False)
 lb.pack(pady=20, fill=BOTH, expand=True)
+lb.bind("<Double-Button-1>", edit_task)
 
 # filter buttons
 Label(w2, text="Search:").pack(anchor="w", padx=10, pady=(10, 0))
