@@ -1,3 +1,7 @@
+# Arman Harutyunyan - 1009881647
+# Daniel Huller - 1008912483
+# CCT211 - Project 2: Persistent Form
+
 import tkinter as tk
 from tkinter import *
 from tkinter import messagebox
@@ -18,7 +22,6 @@ class CourseDB:
         self.cur = cur
         self.cur.execute("CREATE TABLE IF NOT EXISTS courses (id INTEGER PRIMARY KEY, name TEXT UNIQUE)")
         self.conn.commit()
-
     def all(self):
         self.cur.execute("SELECT id, name FROM courses ORDER BY name")
         courses = []
@@ -45,7 +48,6 @@ w1 = tk.Tk()
 w2 = tk.Toplevel(w1)
 w3 = tk.Toplevel(w1)
 w4 = tk.Toplevel(w1)
-
 w1.title("Main window")
 w2.title("Filters")
 w3.title("TODO List")
@@ -66,7 +68,6 @@ cur.execute("PRAGMA table_info(tasks)")
 cols = []
 for row in cur.fetchall():
     cols.append(row[1])
-
 if "due" not in cols:
     cur.execute("ALTER TABLE tasks ADD COLUMN due TEXT")
 if "status" not in cols:
@@ -76,17 +77,14 @@ if "course_id" not in cols:
 
 data.commit()
 courses_db = CourseDB(data, cur)
-
 task_ids = []
 course_ids = []
-
 show_tasks = StringVar(w1)
 show_tasks.set("all")
 course_filter = StringVar(w1)
 course_filter.set("All")
 task_course = StringVar(w1)
 task_course.set("(none)")
-
 search_text = StringVar(w1)
 
 # show the date and checkmark
@@ -108,7 +106,6 @@ def loadtasks(event=None):
     lb.delete(0, END)
     upcoming.delete(0, END)
     task_ids.clear()
-
     choice = show_tasks.get()
     choice_course = course_filter.get()
     search = search_text.get().strip().lower()
@@ -126,24 +123,20 @@ def loadtasks(event=None):
             continue
         task_ids.append(row[0])
         lb.insert(END, tasktext(row[1], row[2], row[3], row[4]))
-
     cur.execute(
         "SELECT t.name, t.due, t.status, c.name "
         "FROM tasks t LEFT JOIN courses c ON t.course_id = c.id "
         "WHERE t.due != '' ORDER BY t.due"
     )
-
     for row in cur.fetchall():
         upcoming.insert(END, tasktext(row[0], row[1], row[2], row[3]))
 
 def save_task():
     name = entry.get().strip()
     due = e2.get().strip()
-
     if name == "":
         messagebox.showerror("Error", "Task name cannot be empty", parent=w4)
         return
-
     if due != "":
         try:
             date = datetime.strptime(due, "%Y-%m-%d")
@@ -186,7 +179,6 @@ def mark_task():
 
     if row is None:
         return
-
     # change task status
     if row[0] == "done":
         status = "pending"
@@ -278,13 +270,10 @@ def refresh_course_combo():
         names.append(course.name)
         course_ids.append(course.id)
         course_list.insert(END, course.name)
-
     course_filter_combo["values"] = ["All"] + names
     course_picker["values"] = ["(none)"] + names
-
     if course_filter.get() not in names and course_filter.get() != "All":
         course_filter.set("All")
-
     if task_course.get() not in names:
         task_course.set("(none)")
 
@@ -309,29 +298,24 @@ def export_csv():
     )
     if not path:
         return
-
     cur.execute(
         "SELECT t.name, t.due, t.status, c.name "
         "FROM tasks t LEFT JOIN courses c ON t.course_id = c.id "
         "ORDER BY t.id"
     )
     rows = cur.fetchall()
-
     with open(path, "w", newline="", encoding="utf-8") as f:
         writer = csv.writer(f)
         writer.writerow(["Name", "Due", "Status", "Course"])
         for row in rows:
             writer.writerow([row[0], row[1] or "", row[2], row[3] or ""])
-
     messagebox.showinfo("Exported", "Saved to " + path, parent=w4)
 
 def delete_course():
     sel = course_list.curselection()
     if len(sel) == 0:
         return
-
     selected = course_ids[sel[0]]
-
     if messagebox.askyesno("Confirm", "Delete this course?", parent=w2):
         courses_db.remove(selected)
         refresh_course_combo()
